@@ -1,110 +1,110 @@
-# 04 — Kanban SaaS: tablero colaborativo en tiempo real
+# Kanban SaaS — Tablero Colaborativo en Tiempo Real
 
-> GitHub: [tech-marcos-rios/kanban-saas](https://github.com/tech-marcos-rios/kanban-saas)
+**Demo en vivo:** https://kanban.marcosrios.dev &nbsp;·&nbsp; **Repo:** [tech-marcos-rios/kanban-saas](https://github.com/tech-marcos-rios/kanban-saas)
 
-El proyecto "estrella" del portafolio. Demuestra que podés construir un producto SaaS real con multiusuario y real-time. Tiempo estimado: **2 semanas**. Estado: 🚧 en progreso — backend completo (auth, tableros, listas, tarjetas, miembros, real-time, seguridad revisada) y frontend con el golden path funcionando (auth, tableros, drag-and-drop, tiempo real). Quedan: UI de invitaciones, comentarios/labels, deploy.
+Aplicación SaaS fullstack de gestión visual de tareas (estilo Trello) con tableros multiusuario, permisos por rol, *drag-and-drop* y sincronización instantánea en tiempo real vía **SignalR**.
 
-## ¿Qué construir?
+[![.NET](https://img.shields.io/badge/.NET-8.0-512BD4)](https://dotnet.microsoft.com)
+[![SignalR](https://img.shields.io/badge/Real--Time-SignalR-512BD4)](https://learn.microsoft.com/aspnet/core/signalr)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791)](https://www.postgresql.org)
+[![Next.js](https://img.shields.io/badge/Next.js-16-000000)](https://nextjs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6)](https://www.typescriptlang.org)
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED)](https://www.docker.com)
 
-Un clon funcional de Trello. Tableros con listas, listas con tarjetas, drag-and-drop, multiusuario, comentarios, real-time.
+---
 
-## Stack
+## Funcionalidades implementadas
 
-**Backend**
-- .NET 8 Web API
-- SignalR (real-time)
-- PostgreSQL + EF Core
-- JWT auth
+- **Autenticación y seguridad:** registro, login y refresh tokens con JWT (refresh tokens hasheados en SHA-256 en base de datos, validación de contraseñas, normalización de emails, mitigación de *timing attack* en login y rate limiting particionado por IP).
+- **Tableros y permisos por rol:** creación, edición y eliminación de tableros con roles por miembro (`Owner`, `Editor`, `Viewer`).
+- **Gestión e invitación de miembros:** invitación por email con rol `Editor` o `Viewer`, listado y remoción de miembros directamente desde la UI (restringido al `Owner`).
+- **Listas y tarjetas con drag-and-drop:** CRUD completo de listas y tarjetas (título, descripción, fecha de vencimiento, asignación a miembros) con reordenamiento y movimiento entre listas usando `@dnd-kit`.
+- **Colaboración en tiempo real (SignalR):** al editar, crear, borrar o mover listas/tarjetas, `BoardHub` (`/hubs/board`) transmite los eventos al grupo del tablero (`ListCreated/Updated/Deleted`, `ListsReordered`, `CardCreated/Updated/Deleted`, `CardMoved`) actualizando la caché de TanStack Query al instante. Si un miembro es removido del tablero, se lo desconecta en vivo del grupo de SignalR.
 
-**Frontend**
-- Next.js 14 + TypeScript + Tailwind
-- `@dnd-kit/core` (drag and drop)
-- Tanstack Query
-- SignalR client
+---
 
-## Features mínimos (MVP)
+## Arquitectura y stack
 
-1. Auth (reusar lo del Proyecto 1).
-2. Crear/editar/eliminar tableros.
-3. Listas dentro del tablero (To Do, Doing, Done o las que el user quiera).
-4. Tarjetas dentro de listas con título y descripción Markdown.
-5. Drag and drop de tarjetas entre listas y de listas dentro del tablero.
-6. Invitar a otros usuarios al tablero por email.
-7. **Real-time**: si dos usuarios tienen el tablero abierto, ven los cambios al instante (SignalR).
-8. Comentarios en tarjetas.
-9. Asignar usuarios a tarjetas.
+### Backend (`api/`)
+- **.NET 8 Web API** con **Clean Architecture** (`Kanban.Domain` / `Kanban.Application` / `Kanban.Infrastructure` / `Kanban.Api`).
+- **SignalR** (`BoardHub`) autenticado con JWT (validación de membership por tablero).
+- **Entity Framework Core + PostgreSQL 16**.
+- Contenedor Docker **non-root**, Swagger deshabilitado fuera de `Development` y puerto de API enlazado a `127.0.0.1` detrás de proxy reverso en producción.
 
-## Features extra (si te sobra tiempo)
+### Frontend (`web/`)
+- **Next.js 16** (App Router) + **React 19** + **TypeScript** + **Tailwind CSS v4**.
+- **TanStack Query** para estado de servidor y sincronización incremental con `@microsoft/signalr`.
+- **`@dnd-kit`** para drag-and-drop de listas y tarjetas.
 
-- Etiquetas (labels) de colores en tarjetas.
-- Fechas de vencimiento con alertas.
-- Adjuntar archivos (Azure Blob Storage).
-- Tableros públicos (read-only).
-- Exportar tablero a JSON.
+---
 
-## Modelo de datos
+## Modelo de dominio
 
-```
+```text
 User (Id, Email, Name, PasswordHash)
 Board (Id, Name, OwnerId)
-BoardMember (BoardId, UserId, Role)  // owner, editor, viewer
-List (Id, BoardId, Title, Position)
+BoardMember (BoardId, UserId, Role)   // Owner, Editor, Viewer
+BoardList (Id, BoardId, Title, Position)
 Card (Id, ListId, Title, Description, Position, AssignedUserId, DueDate)
 Comment (Id, CardId, UserId, Content, CreatedAt)
 Label (Id, BoardId, Name, Color)
 CardLabel (CardId, LabelId)
 ```
 
-## Real-time con SignalR
+---
 
-Cuando un usuario edita algo, el backend emite el evento al "grupo" del tablero:
+## Sincronización en tiempo real
+
+Cuando un usuario modifica un tablero, el backend emite el evento únicamente al grupo autorizado de ese tablero:
 
 ```csharp
-await _hub.Clients.Group($"board-{boardId}").SendAsync("CardMoved", cardId, newListId, newPosition);
+await _hub.Clients.Group($"board-{boardId}")
+    .SendAsync("CardMoved", cardId, newListId, newPosition);
 ```
 
-El frontend escucha y actualiza la cache de Tanstack Query con `queryClient.setQueryData`.
+Los clientes conectados escuchan el evento vía `@microsoft/signalr` y actualizan la caché local de TanStack Query sin recargar la página.
 
-## Progreso actual
+---
 
-- [x] Solución .NET 8 con Clean Architecture (Api / Application / Domain / Infrastructure / Tests).
-- [x] Modelo de dominio: `User`, `Board`, `BoardList`, `BoardMember`, `BoardRole`, `Card`, `CardLabel`, `Comment`, `Label`, `Role`.
-- [x] Migración inicial de EF Core (`InitialCreate`) contra PostgreSQL.
-- [x] Auth: `AuthController` + `AuthService` (register/login/refresh).
-- [x] `docker-compose.dev.yml` con Postgres para desarrollo local.
-- [x] CRUD de tableros (`BoardsController`): crear, listar los propios, ver, renombrar, eliminar — con permisos por rol (Owner/Editor/Viewer) vía `BoardMember`.
-- [x] CRUD de listas (`BoardListsController`, anidado en `/boards/{boardId}/lists`): crear, listar, renombrar, reordenar (drag-and-drop de listas), eliminar. Mismo esquema de permisos que tableros (Viewer solo lee).
-- [x] CRUD de tarjetas (`CardsController`, en `/boards/{boardId}/cards`): crear en una lista, ver, editar (título/descripción/vencimiento), asignar a un miembro del tablero, mover (misma lista o entre listas, con drag-and-drop), eliminar.
-- [x] Invitar/quitar miembros (`BoardMembersController`, en `/boards/{boardId}/members`): invitar por email con rol Editor o Viewer, listar miembros, eliminar. Solo el Owner puede invitar o eliminar; el Owner del tablero no se puede eliminar.
-- [x] Real-time con SignalR (`BoardHub` en `/hubs/board`): el cliente se une al grupo del tablero con `JoinBoard(boardId)` (valida membership) y recibe `ListCreated/Updated/Deleted`, `ListsReordered`, `CardCreated/Updated/Deleted`, `CardMoved` a medida que otros usuarios editan. El JWT se pasa como `?access_token=` en la conexión porque WebSocket no puede mandar headers custom.
-- [x] Revisión de seguridad completa: cuenta admin hardcodeada eliminada, validación de contraseña en el registro, timing attack en login mitigado (hash bcrypt señuelo), refresh tokens hasheados (SHA-256) en la base, Swagger oculto fuera de Development, emails normalizados (trim + lowercase), invitaciones con rate limit, y un miembro eliminado ahora se saca en vivo de su grupo de SignalR en vez de seguir recibiendo eventos hasta reconectar.
-- [x] Frontend Next.js 16 + TypeScript + Tailwind (`web/`): auth (login/register) contra la API real, listar/crear tableros, listas y tarjetas, drag-and-drop de tarjetas entre listas y de listas dentro del tablero (`@dnd-kit`), tiempo real con el cliente de SignalR (`@microsoft/signalr`) sobre TanStack Query. Probado de punta a punta con dos usuarios simultáneos en un tablero (Playwright). Falta: UI para invitar/gestionar miembros (el endpoint del backend ya existe) y comentarios/labels.
-- [ ] Comentarios en tarjetas y etiquetas (labels).
-- [ ] UI para invitar/quitar miembros del tablero (el backend ya lo soporta).
+## Setup local
 
-## Git Flow
+### Requisitos
+- [.NET 8 SDK](https://dotnet.microsoft.com/download)
+- [Node.js 20+](https://nodejs.org)
+- [Docker Desktop](https://www.docker.com)
 
-- `master` — producción. Protegida: requiere PR + CI en verde (`api` y `web`), sin push directo ni force-push.
-- `develop` — integración, rama default del repo. Misma protección que `master`.
-- `feature/*` / `fix/*` / `chore/*` — ramas de trabajo, se mergean a `develop` vía PR.
-- `release/*` / `hotfix/*` — promueven `develop` a `master`.
-- Conventional Commits obligatorios.
+### 1. Base de datos y backend (`api/`)
+```bash
+docker compose -f docker-compose.dev.yml up -d
+dotnet run --project api/Kanban.Api
+```
 
-## Plan paso a paso
+### 2. Frontend (`web/`)
+```bash
+cd web
+npm install
+npm run dev
+```
 
-### Semana 1
-- Día 1-2: Modelo de datos, migraciones, auth.
-- Día 3-4: CRUD de tableros, listas, tarjetas.
-- Día 5-7: Frontend con tableros y drag-and-drop básico.
+---
 
-### Semana 2
-- Día 8-9: SignalR — eventos de cambios en tarjetas y listas.
-- Día 10-11: Invitaciones, miembros, comentarios.
-- Día 12-13: Polish (animaciones, estados vacíos, empty states).
-- Día 14: Deploy + README + video demo.
+## CI/CD y Git Flow
 
-## Por qué este proyecto
+- **CI (`.github/workflows/`):** valida build y checks de `api` y `web` en cada PR.
+- **Git Flow:**
+  - `master` — producción (protegida: PR + CI en verde).
+  - `develop` — integración (protegida, rama default).
+  - `feature/*` / `fix/*` / `docs/*` / `chore/*` → PR hacia `develop`; `release/*` / `hotfix/*` → promoción a `master`.
 
-Es la prueba más fuerte de que sos capaz de construir SaaS reales. Si un cliente busca alguien para construirle "una herramienta interna como Trello pero para X", te elige a vos.
+## Próximas mejoras (roadmap)
 
-También te sirve como base reutilizable: la mitad de los proyectos freelance que vas a ver son variantes de "tablero kanban con cositas extra".
+- Comentarios en tarjetas desde la UI (entidad ya modelada en dominio).
+- Etiquetas de color (`Label` / `CardLabel`) en tarjetas desde la UI.
+- Ampliar cobertura de tests unitarios e integración en `Kanban.Tests`.
+
+---
+
+## Autor
+
+**Marcos Ríos** — Senior Backend Software Engineer  
+[Portfolio](https://marcosrios.dev) · [LinkedIn](https://www.linkedin.com/in/marcos-rios-dev/) · [GitHub](https://github.com/tech-marcos-rios)
