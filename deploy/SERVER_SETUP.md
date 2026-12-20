@@ -1,6 +1,6 @@
-# Configuración inicial del servidor Hetzner
+# Configuración inicial del servidor de deploy
 
-Ejecutar una sola vez al preparar el servidor. El server (`portfolio-hel1-1`, `2.29.23.254`) ya está creado y con hardening aplicado (usuario `deploy`, `ufw`, `fail2ban`, swap, Docker) — ver `docs/INFRAESTRUCTURA.md` en la raíz de `D:\Code\projects`. Estos pasos son los específicos de este proyecto.
+Ejecutar una sola vez al preparar el servidor. **Ya ejecutado** — este documento queda como referencia operativa. Los valores reales del servidor (IP, hostname, usuarios y claves SSH) viven únicamente en GitHub Secrets y en la documentación privada de infraestructura, no en este repositorio público.
 
 ## 1. Clonar el repositorio
 
@@ -38,12 +38,12 @@ curl http://localhost:5020/health
 
 ## Secrets requeridos en GitHub Actions
 
-Ir a: Settings → Secrets → Actions → New repository secret
+Ir a: `Settings → Secrets and variables → Actions → New repository secret`
 
-| Secret | Valor |
-|--------|-------|
-| `HETZNER_HOST` | `2.29.23.254` |
-| `HETZNER_USER` | `deploy` |
-| `HETZNER_SSH_KEY` | Clave privada SSH dedicada (`p_portfolio_hetzner`, sin passphrase) |
+| Secret | Qué va acá |
+|--------|------------|
+| `HETZNER_HOST` | IP o hostname del servidor (valor real solo en el secret, no documentado acá) |
+| `HETZNER_USER` | Usuario de deploy sin privilegios root |
+| `HETZNER_SSH_KEY` | Clave privada SSH dedicada para este deploy, sin passphrase |
 
-La clave pública correspondiente (`p-portfolio-root`) ya está en `/home/deploy/.ssh/authorized_keys` en el servidor.
+La clave pública correspondiente vive en `~/.ssh/authorized_keys` del usuario de deploy en el servidor. El login por SSH como `root` está deshabilitado y solo se acepta autenticación por clave.
